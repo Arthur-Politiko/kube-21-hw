@@ -1,0 +1,15 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: task-service
+  namespace: task2
+spec:
+  # type: ClusterIP
+  clusterIP: None
+  selector:
+    app: task2-app
+  ports:
+    - name: dev
+      port: 80
+      targetPort: 80

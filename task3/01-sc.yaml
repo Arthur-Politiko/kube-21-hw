@@ -1,0 +1,110 @@
+---
+# 1. Create "empty" StorageClass for manual PV management
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-storage
+provisioner: kubernetes.io/no-provisioner  # Disable automatic provisioning 
+volumeBindingMode: WaitForFirstConsumer    # Delayed binding to ensure pod is scheduled on the correct node 
+---
+# 2. PersistentVolume with hostPath and node affinity
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-task3
+  namespace: task3
+spec:
+  capacity:
+    storage: 1Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-storage  # Link to the StorageClass 
+
+  hostPath:
+    path: /tmp/pv-task3
+    type: DirectoryOrCreate      # an extra option to create the directory 
+
+  # ---- tie to the specific node  -----
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - desktop-glajgrb      # ⚠️ "kubectl get nodes" to find the correct node name
+---
+# 3. PersistentVolumeClaim
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pvc-task3
+  namespace: task3
+spec:
+  volumeName: pv-task3
+  # volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 256Mi
+
+  storageClassName: local-storage            # Has to match the PV's StorageClass
+
+---
+# Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata: 
+  name: task3-dep
+  namespace: task3
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: task3-app
+  template:
+    metadata:
+      labels:
+        app: task3-app
+    spec:
+      containers:
+      - name: busybox
+        image: busybox
+        command: ["sh", "-c"]
+        args:
+        - while true; do echo $(date) >> /var/log/share/date.txt; sleep 5; done
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1024Mi"
+            cpu: "900m"
+        volumeMounts:
+        - name: task3-volume
+          mountPath: /var/log/share/
+      - name: dev
+        image: wbitt/network-multitool:latest
+        ports:
+        - containerPort: 80
+        env:                           
+          - name: HTTP_PORT
+            value: "80"              # tune multitool to listen on 8080
+        volumeMounts:
+        - name: task3-volume
+          mountPath: /var/log/share/
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1024Mi"
+            cpu: "900m"
+      volumes:
+      - name: task3-volume
+        persistentVolumeClaim:
+          claimName: pvc-task3
+        # emptyDir: {}
